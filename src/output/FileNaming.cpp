@@ -73,8 +73,8 @@ std::string expandFileTemplate(std::string_view tmpl, const NamingContext& ctx) 
                 const std::string_view token = tmpl.substr(i + 1, close - i - 1);
                 if (token == "game") out += ctx.game;
                 else if (token == "type") out += ctx.type;
-                else if (token == "date") out += std::format("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay);
-                else if (token == "time") out += std::format("{:02}-{:02}-{:02}", t.wHour, t.wMinute, t.wSecond);
+                else if (token == "date") out += std::format("{:04}-{:02}-{:02}", t.year, t.month, t.day);
+                else if (token == "time") out += std::format("{:02}-{:02}-{:02}", t.hour, t.minute, t.second);
                 else if (token == "duration") out += formatDuration(ctx.durationSeconds);
                 else out += tmpl.substr(i, close - i + 1); // unknown token: keep literally
                 i = close + 1;
@@ -87,15 +87,15 @@ std::string expandFileTemplate(std::string_view tmpl, const NamingContext& ctx) 
 }
 
 std::filesystem::path makeOutputPath(const std::filesystem::path& root, std::string_view tmpl, const NamingContext& ctx) {
-    const std::filesystem::path folder = root / widen(sanitizePathComponent(ctx.game));
+    const std::filesystem::path folder = root / pathFromUtf8(sanitizePathComponent(ctx.game));
     std::error_code ec;
     std::filesystem::create_directories(folder, ec);
 
     std::string base = expandFileTemplate(tmpl.empty() ? "{game} {date} {time} {type}" : tmpl, ctx);
     base = sanitizePathComponent(base);
-    std::filesystem::path path = folder / widen(base + ".mp4");
+    std::filesystem::path path = folder / pathFromUtf8(base + ".mp4");
     for (int n = 2; std::filesystem::exists(path, ec) && n < 1000; ++n)
-        path = folder / widen(std::format("{} ({}).mp4", base, n));
+        path = folder / pathFromUtf8(std::format("{} ({}).mp4", base, n));
     return path;
 }
 

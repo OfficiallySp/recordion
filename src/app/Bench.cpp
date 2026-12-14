@@ -666,6 +666,9 @@ int runCaptureOnly(const BenchOptions& o, HMONITOR monitor, bool amd) {
 int runSessionBench(const BenchOptions& o, HMONITOR monitor) {
     constexpr UINT kSaved = WM_APP + 10;
     HWND window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    auto postSaved = [window](std::unique_ptr<SaveResult> r) {
+        if (PostMessageW(window, kSaved, 0, reinterpret_cast<LPARAM>(r.get()))) r.release();
+    };
 
     SessionConfig cfg;
     cfg.target.monitor = monitor;
@@ -709,7 +712,7 @@ int runSessionBench(const BenchOptions& o, HMONITOR monitor) {
     std::optional<SaveResult> recording;
     if (o.recordSeconds > 0) {
         // Record in the middle of the session: start after 1 s, stop after recordSeconds.
-        Recorder recorder(window, kSaved);
+        Recorder recorder(postSaved);
         Sleep(1000);
         session.startRecording(recorder, 0);
         Sleep(static_cast<DWORD>(o.recordSeconds * 1000));
@@ -732,7 +735,7 @@ int runSessionBench(const BenchOptions& o, HMONITOR monitor) {
     const auto threads1 = threadCpuSnapshot();
     if (sampler) sampler->stop();
 
-    ClipSaver saver(window, kSaved);
+    ClipSaver saver(postSaved);
     const int64_t saveStart = clock::now100ns();
     session.saveReplay(saver, o.replaySeconds);
     MSG msg;

@@ -3,7 +3,9 @@
 #include "core/Settings.h"
 #include "mux/Mp4Writer.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <atomic>
 #include <cstdint>
@@ -146,8 +148,10 @@ private:
     uint8_t* arena_ = nullptr;
     size_t capacity_ = 0;
     int64_t maxDuration_ = 0;
+#ifdef _WIN32
     HANDLE file_ = nullptr;
     HANDLE mapping_ = nullptr;
+#endif
 
     // RAM mode reserves the whole arena but commits it in chunks as the write head reaches them,
     // and decommits chunks the replay window has left behind: memory follows the real bitrate.

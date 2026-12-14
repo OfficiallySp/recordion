@@ -68,8 +68,12 @@ int App::run(HINSTANCE instance) {
     tray_.create(hwnd_, kMsgTray, icon_, L"Recordion");
     applyStartWithWindows();
     notifier_.create(instance);
-    saver_ = std::make_unique<ClipSaver>(hwnd_, kMsgSaved);
-    recorder_ = std::make_unique<Recorder>(hwnd_, kMsgSaved);
+    // Finished saves go to the UI thread as kMsgSaved (lParam: SaveResult*, deleted in onSaved).
+    auto postSaved = [hwnd = hwnd_](std::unique_ptr<SaveResult> r) {
+        if (PostMessageW(hwnd, kMsgSaved, 0, reinterpret_cast<LPARAM>(r.get()))) r.release();
+    };
+    saver_ = std::make_unique<ClipSaver>(postSaved);
+    recorder_ = std::make_unique<Recorder>(postSaved);
     detector_ = std::make_unique<GameDetector>(hwnd_, kMsgGameStarted, kMsgGameEnded);
     detector_->start(settings_.detection);
     applyHotkeys();

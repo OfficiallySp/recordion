@@ -1,8 +1,19 @@
 cmake_minimum_required(VERSION 3.28)
-project(recordion VERSION 1.1.2 LANGUAGES CXX RC)
+if(WIN32)
+    set(RECORDION_LANGUAGES CXX RC)
+else()
+    set(RECORDION_LANGUAGES CXX)
+endif()
+project(recordion VERSION 1.1.2 LANGUAGES ${RECORDION_LANGUAGES})
+
+# Linux has its own platform layer and dependencies (system packages, no vcpkg).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(cmake/Linux.cmake)
+    return()
+endif()
 
 if(NOT MSVC)
-    message(FATAL_ERROR "Recordion targets Windows with MSVC only")
+    message(FATAL_ERROR "Recordion targets Windows with MSVC, or Linux")
 endif()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -61,6 +72,7 @@ add_library(recordion_core STATIC
     src/core/ThreadQos.cpp
     src/core/Utf.cpp
     src/gpu/D3DDevice.cpp
+    src/gpu/Size.cpp
     src/gpu/ColorConverter.cpp
     src/gpu/GpuTimer.cpp
     src/capture/WgcCapture.cpp

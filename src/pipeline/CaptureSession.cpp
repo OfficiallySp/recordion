@@ -92,7 +92,7 @@ bool CaptureSession::start() {
     ac.gamePid = config_.processId;
     ac.gameAudioOnly = s.audio.gameAudioOnly;
     ac.captureMic = s.audio.captureMic;
-    ac.micDeviceId = widen(s.audio.micDeviceId);
+    ac.micDeviceId = s.audio.micDeviceId;
     ac.separateTracks = s.audio.separateTracks;
     ac.kbps = s.audio.bitrateKbps;
     ac.gameLabel = config_.processId ? "Game" : "Desktop";

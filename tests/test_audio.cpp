@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-#include <windows.h>
+#include "TestPipe.h"
 
 #include <cmath>
 #include <cstdio>
@@ -71,13 +71,13 @@ long decodedOnset(const std::vector<std::vector<uint8_t>>& frames, const std::ve
 
     const std::string cmd = std::string("\"\"") + RECORDION_FFMPEG + "\" -v error -i \"" + path.string() +
                             "\" -map 0:a -f s16le -ac 1 -\"";
-    FILE* f = _popen(cmd.c_str(), "rb");
+    FILE* f = openPipe(cmd, "rb");
     REQUIRE(f);
     std::vector<int16_t> decoded;
     int16_t buf[4096];
     size_t n;
     while ((n = fread(buf, sizeof(int16_t), std::size(buf), f)) > 0) decoded.insert(decoded.end(), buf, buf + n);
-    _pclose(f);
+    closePipe(f);
     std::filesystem::remove(path);
     for (size_t i = 0; i < decoded.size(); ++i)
         if (std::abs(decoded[i]) > 8000) return static_cast<long>(i);

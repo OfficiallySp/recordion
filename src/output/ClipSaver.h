@@ -1,12 +1,12 @@
 #pragma once
 
 #include "buffer/ReplayBuffer.h"
-
-#include <windows.h>
+#include "output/WallClock.h"
 
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,7 +24,7 @@ struct SaveJob {
     std::string type = "Replay";
     // The same instant on both clocks, to turn capture timestamps into a wall-clock file name.
     int64_t anchorQpc100ns = 0;
-    FILETIME anchorWall{};
+    WallTime anchorWall{};
 };
 
 struct SaveResult {
@@ -37,11 +37,14 @@ struct SaveResult {
     uint64_t bytes = 0;
 };
 
-// Writes replay clips on a background-priority thread. Each finished save is posted to `window`
-// as `message` with a heap-allocated SaveResult* in lParam (the receiver deletes it).
+// Called on the saving thread with each finished save (or recording file); the app hands it to its
+// UI thread (Windows: PostMessage).
+using SaveCallback = std::function<void(std::unique_ptr<SaveResult>)>;
+
+// Writes replay clips on a background-priority thread and reports each through `onSaved`.
 class ClipSaver {
 public:
-    ClipSaver(HWND window, UINT message);
+    explicit ClipSaver(SaveCallback onSaved);
     ~ClipSaver();
     ClipSaver(const ClipSaver&) = delete;
     ClipSaver& operator=(const ClipSaver&) = delete;
@@ -53,8 +56,7 @@ private:
     void run(std::stop_token stop);
     SaveResult save(const SaveJob& job);
 
-    HWND window_;
-    UINT message_;
+    SaveCallback onSaved_;
     mutable std::mutex mutex_;
     std::condition_variable_any cv_;
     std::deque<SaveJob> queue_;

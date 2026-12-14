@@ -64,6 +64,7 @@ TEST_CASE("VDF parsing flattens nested keys") {
     CHECK(kv.find("appstate/name")->second == "Counter-Strike 2");
 }
 
+#ifdef _WIN32 // GameLibrary scans the Windows registry and launchers
 TEST_CASE("library lookup matches the deepest install folder, case-insensitively") {
     rec::GameLibrary lib;
     lib.addRoot(LR"(D:\SteamLibrary\steamapps\common)");
@@ -81,3 +82,4 @@ TEST_CASE("library lookup matches the deepest install folder, case-insensitively
     CHECK_FALSE(m.inLibrary);
     CHECK_FALSE(lib.lookup(LR"(C:\Windows\notepad.exe)").inLibrary);
 }
+#endif

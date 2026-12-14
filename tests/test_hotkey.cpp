@@ -1,6 +1,6 @@
 #include "core/Hotkey.h"
 
-#include <windows.h>
+#include "core/VirtualKeys.h"
 
 #include <doctest/doctest.h>
 

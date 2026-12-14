@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gpu/Size.h"
+
 #include <d3d11_4.h>
 
 #include <winrt/base.h>
@@ -10,15 +12,6 @@
 #include <vector>
 
 namespace rec {
-
-struct Size {
-    uint32_t width = 0;
-    uint32_t height = 0;
-    bool operator==(const Size&) const = default;
-};
-
-// Largest even size that fits `content` into `targetHeight` rows preserving aspect (0 = native).
-Size scaledOutputSize(Size content, uint32_t targetHeight);
 
 // BGRA (full-range RGB) -> NV12 / P010 (BT.709 limited range) with scaling and letterboxing, via
 // ID3D11VideoProcessor. Input views are cached per source texture, output views per target.

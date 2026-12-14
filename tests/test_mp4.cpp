@@ -3,7 +3,7 @@
 
 #include <doctest/doctest.h>
 
-#include <windows.h>
+#include "TestPipe.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -95,11 +95,11 @@ std::vector<std::string> topLevelBoxes(const std::vector<uint8_t>& d) {
 
 std::string run(const std::string& cmd) {
     std::string out;
-    FILE* f = _popen((cmd + " 2>&1").c_str(), "r");
+    FILE* f = openPipe(cmd + " 2>&1", "r");
     if (!f) return "<popen failed>";
     char buf[512];
     while (fgets(buf, sizeof(buf), f)) out += buf;
-    _pclose(f);
+    closePipe(f);
     return out;
 }
 

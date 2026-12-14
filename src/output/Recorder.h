@@ -2,16 +2,16 @@
 
 #include "buffer/ReplayBuffer.h"
 #include "output/ClipSaver.h"
-
-#include <windows.h>
+#include "output/WallClock.h"
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
-
-#include <wil/resource.h>
 
 namespace rec {
 
@@ -22,15 +22,15 @@ struct RecordJob {
     std::string fileTemplate;
     std::string game;
     int64_t anchorQpc100ns = 0; // the same instant on both clocks, for wall-clock file names
-    FILETIME anchorWall{};
+    WallTime anchorWall{};
 };
 
 // Streams a recording from the replay buffer into a hybrid MP4 (see Mp4FragmentedWriter) on a
-// background-priority thread. Each finished file is posted to `window` as `message` with a
-// SaveResult* (type "Recording") in lParam.
+// background-priority thread. Each finished file is reported through `onSaved` as a SaveResult
+// of type "Recording".
 class Recorder {
 public:
-    Recorder(HWND window, UINT message);
+    explicit Recorder(SaveCallback onSaved);
     ~Recorder();
     Recorder(const Recorder&) = delete;
     Recorder& operator=(const Recorder&) = delete;
@@ -44,12 +44,14 @@ public:
 private:
     void run();
     void post(SaveResult result);
+    bool waitForStop(std::chrono::milliseconds timeout); // true once stop() was called
 
-    HWND window_;
-    UINT message_;
+    SaveCallback onSaved_;
     RecordJob job_;
     std::thread thread_;
-    wil::unique_event_nothrow stopEvent_;
+    std::mutex stopMutex_;
+    std::condition_variable stopCv_;
+    bool stopRequested_ = false;
     std::atomic<int64_t> stopAt_{INT64_MAX};
     std::atomic<bool> active_{false};
     std::atomic<double> seconds_{0};
