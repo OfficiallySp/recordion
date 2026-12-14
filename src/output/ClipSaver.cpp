@@ -10,6 +10,7 @@
 #include "output/WallClock.h"
 
 #include <algorithm>
+#include <chrono>
 
 namespace rec {
 namespace {
@@ -22,8 +23,8 @@ constexpr int64_t kAudioPreroll100ns = 2 * 1024 * 10'000'000LL / 48000;
 
 } // namespace
 
-ClipSaver::ClipSaver(HWND window, UINT message)
-    : window_(window), message_(message), thread_([this](std::stop_token st) { run(st); }) {}
+ClipSaver::ClipSaver(SaveCallback onSaved)
+    : onSaved_(std::move(onSaved)), thread_([this](std::stop_token st) { run(st); }) {}
 
 ClipSaver::~ClipSaver() {
     thread_.request_stop();
@@ -55,12 +56,12 @@ void ClipSaver::run(std::stop_token stop) {
             queue_.pop_front();
             working_ = true;
         }
-        auto* result = new SaveResult(save(job));
+        auto result = std::make_unique<SaveResult>(save(job));
         {
             std::scoped_lock lock(mutex_);
             working_ = false;
         }
-        if (!PostMessageW(window_, message_, 0, reinterpret_cast<LPARAM>(result))) delete result;
+        onSaved_(std::move(result));
     }
 }
 
@@ -78,7 +79,7 @@ SaveResult ClipSaver::save(const SaveJob& job) {
             if (job.buffer->newestPts(static_cast<uint8_t>(t)) < job.to100ns) return false;
         return true;
     };
-    while (!caughtUp() && clock::now100ns() < deadline) Sleep(5);
+    while (!caughtUp() && clock::now100ns() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
     const auto snap = job.buffer->snapshot(job.from100ns, job.to100ns, 0, kAudioPreroll100ns);
     if (!snap || !snap->info) {
@@ -105,7 +106,7 @@ SaveResult ClipSaver::save(const SaveJob& job) {
     clip.videoEnd100ns = std::max(last + frame100ns, job.to100ns);
     r.seconds = clock::toSeconds(clip.videoEnd100ns - first);
 
-    const FILETIME startWall = wallclock::fromQpc(first, job.anchorQpc100ns, job.anchorWall);
+    const WallTime startWall = wallclock::fromQpc(first, job.anchorQpc100ns, job.anchorWall);
     clip.title = job.game;
     clip.creationUnixTime = wallclock::toUnixSeconds(startWall);
 
@@ -138,7 +139,7 @@ SaveResult ClipSaver::save(const SaveJob& job) {
         return r;
     }
     r.ok = true;
-    log::info("saved {:.1f} s replay to {} ({:.1f} MB)", r.seconds, narrow(r.path.wstring()), r.bytes / 1048576.0);
+    log::info("saved {:.1f} s replay to {} ({:.1f} MB)", r.seconds, pathToUtf8(r.path), r.bytes / 1048576.0);
     return r;
 }
 

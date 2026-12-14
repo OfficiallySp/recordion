@@ -2,7 +2,13 @@
 
 #include "mux/BoxWriter.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -642,6 +648,7 @@ bool Mp4FragmentedWriter::finish(const std::filesystem::path& file) {
     BoxWriter moov;
     writeMoov(moov, tracks, tables_);
 
+#ifdef _WIN32
     HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
@@ -662,6 +669,30 @@ bool Mp4FragmentedWriter::finish(const std::filesystem::path& file) {
     if (ok) ok = FlushFileBuffers(h);
     CloseHandle(h);
     return ok;
+#else
+    const int fd = ::open(file.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0) return false;
+    auto writeAt = [&](uint64_t offset, std::span<const uint8_t> bytes) {
+        size_t done = 0;
+        while (done < bytes.size()) {
+            const ssize_t n = pwrite(fd, bytes.data() + done, bytes.size() - done, static_cast<off_t>(offset + done));
+            if (n <= 0) return false;
+            done += static_cast<size_t>(n);
+        }
+        return true;
+    };
+    struct stat st{};
+    bool ok = fstat(fd, &st) == 0 && writeAt(static_cast<uint64_t>(st.st_size), moov.data());
+    // Only now retire the fragmented boxes: until the new moov is safely written, the file stays a
+    // valid fragmented MP4.
+    static constexpr uint8_t kFree[4] = {'f', 'r', 'e', 'e'};
+    if (ok) ok = fdatasync(fd) == 0;
+    for (uint64_t at : retire_)
+        if (ok) ok = writeAt(at + 4, kFree);
+    if (ok) ok = fdatasync(fd) == 0;
+    ::close(fd);
+    return ok;
+#endif
 }
 
 } // namespace rec

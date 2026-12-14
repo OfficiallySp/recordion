@@ -15,7 +15,7 @@ NamingContext sampleContext() {
     NamingContext ctx;
     ctx.game = "Cyberpunk 2077";
     ctx.type = "Replay";
-    ctx.localTime = {2026, 10, 0, 11, 21, 34, 7, 0};
+    ctx.localTime = {2026, 10, 11, 21, 34, 7};
     ctx.durationSeconds = 90;
     return ctx;
 }

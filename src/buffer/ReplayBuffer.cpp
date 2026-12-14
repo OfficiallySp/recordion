@@ -2,6 +2,14 @@
 
 #include "core/Log.h"
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <cerrno>
+#endif
+
 #include <algorithm>
 #include <cstring>
 
@@ -24,6 +32,7 @@ bool ReplayBuffer::init(const Options& o) {
     capacity_ = (o.capacityBytes + chunk_ - 1) / chunk_ * chunk_;
     maxDuration_ = o.maxDuration100ns;
 
+#ifdef _WIN32
     if (o.storage == BufferStorage::Disk) {
         // A temporary, delete-on-close mapping: the memory manager keeps it in RAM while memory is
         // plentiful and spills to disk under pressure, instead of growing our commit charge.
@@ -51,6 +60,35 @@ bool ReplayBuffer::init(const Options& o) {
         releaseArena();
         return false;
     }
+#else
+    if (o.storage == BufferStorage::Disk) {
+        // An unnamed temporary file, gone when closed. Unlike Windows' temporary files, the kernel
+        // writes its dirty pages back in the background, but they stay cached while RAM is plentiful
+        // and are dropped under pressure instead of adding to it.
+        std::error_code ec;
+        std::filesystem::create_directories(o.diskDirectory, ec);
+        const int fd = ::open(o.diskDirectory.c_str(), O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
+        if (fd < 0 || ftruncate(fd, static_cast<off_t>(capacity_)) != 0) {
+            log::error("replay: cannot create buffer file (errno {})", errno);
+            if (fd >= 0) ::close(fd);
+            return false;
+        }
+        void* p = mmap(nullptr, capacity_, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        ::close(fd); // the mapping keeps the file alive
+        arena_ = p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
+    } else {
+        // Address space only; chunks are committed as they are written (see commit()).
+        void* p = mmap(nullptr, capacity_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        arena_ = p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
+        committed_.assign(capacity_ / chunk_, 0);
+        deadChunks_ = 0;
+    }
+    if (!arena_) {
+        log::error("replay: cannot allocate {} MB buffer (errno {})", capacity_ >> 20, errno);
+        releaseArena();
+        return false;
+    }
+#endif
     log::info("replay: up to {} MB in {}", capacity_ >> 20,
               o.storage == BufferStorage::Disk ? "a temp file" : "RAM, committed as it fills");
     return true;
@@ -62,6 +100,7 @@ void ReplayBuffer::releaseArena() {
     pins_.clear();
     packets_.clear();
     head_ = 0;
+#ifdef _WIN32
     if (mapping_) {
         if (arena_) UnmapViewOfFile(arena_);
         CloseHandle(mapping_);
@@ -75,6 +114,11 @@ void ReplayBuffer::releaseArena() {
         CloseHandle(file_);
         file_ = nullptr;
     }
+#else
+    if (arena_) munmap(arena_, capacity_);
+    arena_ = nullptr;
+    committed_.clear();
+#endif
 }
 
 void ReplayBuffer::clear() {
@@ -143,10 +187,19 @@ bool ReplayBuffer::commit(uint64_t offset, size_t size) {
     for (uint64_t c = offset / chunk_; c <= (offset + size - 1) / chunk_; ++c) {
         const size_t i = static_cast<size_t>(c % chunks);
         if (committed_[i]) continue;
+#ifdef _WIN32
         if (!VirtualAlloc(arena_ + i * chunk_, chunk_, MEM_COMMIT, PAGE_READWRITE)) {
             log::error("replay: out of memory committing the buffer");
             return false;
         }
+#else
+        // Fault the chunk in now: running out of memory then fails here, gracefully, instead of
+        // inviting the OOM killer in the middle of a memcpy.
+        if (madvise(arena_ + i * chunk_, chunk_, MADV_POPULATE_WRITE) != 0 && errno != EINVAL) {
+            log::error("replay: out of memory committing the buffer");
+            return false;
+        }
+#endif
         committed_[i] = 1;
     }
     return true;
@@ -162,7 +215,11 @@ void ReplayBuffer::decommitDead() {
         if (c + chunks <= lastLive) continue; // the same physical chunk is live again (ring wrapped onto it)
         const size_t i = static_cast<size_t>(c % chunks);
         if (!committed_[i]) continue;
+#ifdef _WIN32
         VirtualFree(arena_ + i * chunk_, chunk_, MEM_DECOMMIT);
+#else
+        madvise(arena_ + i * chunk_, chunk_, MADV_DONTNEED); // back to zero pages; RAM returned
+#endif
         committed_[i] = 0;
     }
     deadChunks_ = std::max(deadChunks_, firstLive);

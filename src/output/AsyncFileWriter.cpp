@@ -87,7 +87,7 @@ bool AsyncFileWriter::write(std::span<const uint8_t> bytes) {
     return true;
 }
 
-bool AsyncFileWriter::close(const FILETIME* creationTime) {
+bool AsyncFileWriter::close(const WallTime* creationTime) {
     if (file_ == INVALID_HANDLE_VALUE) return false;
     Buffer& b = buffers_[current_];
     bool ok = !failed_;

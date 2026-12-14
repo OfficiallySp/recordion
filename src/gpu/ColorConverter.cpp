@@ -17,17 +17,6 @@ void trimCache(Vec& cache) {
 
 } // namespace
 
-Size scaledOutputSize(Size content, uint32_t targetHeight) {
-    Size out = content;
-    if (targetHeight != 0 && targetHeight < content.height && content.height != 0) {
-        out.height = targetHeight;
-        out.width = static_cast<uint32_t>(std::lround(static_cast<double>(content.width) * targetHeight / content.height));
-    }
-    out.width &= ~1u; // 4:2:0 needs even dimensions
-    out.height &= ~1u;
-    return out;
-}
-
 bool VideoProcessorConverter::init(ID3D11Device* device, ID3D11DeviceContext* context, Size input, Size output,
                                    DXGI_FORMAT outputFormat, uint32_t fps) {
     reset();

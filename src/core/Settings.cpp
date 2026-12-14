@@ -4,7 +4,15 @@
 #include "core/Paths.h"
 #include "core/Utf.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
+#endif
 
 #include <fstream>
 #include <sstream>
@@ -50,7 +58,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Settings, video, audio, replay, 
                                                 general)
 
 std::filesystem::path Settings::outputRoot() const {
-    return output.folder.empty() ? paths::defaultOutputDir() : std::filesystem::path(widen(output.folder));
+    return output.folder.empty() ? paths::defaultOutputDir() : pathFromUtf8(output.folder);
 }
 
 Settings Settings::fromJson(std::string_view json) {
@@ -83,10 +91,22 @@ bool Settings::save(const std::filesystem::path& file) const {
         out << toJson();
         if (!out.flush()) return false;
     }
+#ifdef _WIN32
     if (!MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         log::error("settings: could not replace {} (error {})", narrow(file.wstring()), GetLastError());
         return false;
     }
+#else
+    // Flush the new contents before the rename, so a crash leaves the old file or the new one.
+    if (const int fd = ::open(tmp.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
+        fsync(fd);
+        ::close(fd);
+    }
+    if (std::rename(tmp.c_str(), file.c_str()) != 0) {
+        log::error("settings: could not replace {} (errno {})", pathToUtf8(file), errno);
+        return false;
+    }
+#endif
     return true;
 }
 

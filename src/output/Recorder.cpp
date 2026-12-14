@@ -16,7 +16,7 @@ namespace rec {
 namespace {
 
 constexpr int64_t kAudioPreroll100ns = 2 * 1024 * 10'000'000LL / 48000; // decoder warm-up frames
-constexpr DWORD kPollMs = 200;
+constexpr auto kPoll = std::chrono::milliseconds(200);
 constexpr int64_t kOpenTimeout100ns = 50'000'000;  // wait up to 5 s for the first keyframe
 constexpr int64_t kCatchUp100ns = 4'000'000;       // frames still in the encoders when stopping
 
@@ -25,14 +25,12 @@ struct OutputFile {
     std::filesystem::path path;
     AsyncFileWriter sink;
     Mp4FragmentedWriter mp4;
-    FILETIME startWall{};
+    WallTime startWall{};
 };
 
 } // namespace
 
-Recorder::Recorder(HWND window, UINT message) : window_(window), message_(message) {
-    stopEvent_.create(wil::EventOptions::ManualReset);
-}
+Recorder::Recorder(SaveCallback onSaved) : onSaved_(std::move(onSaved)) {}
 
 Recorder::~Recorder() {
     if (thread_.joinable()) {
@@ -47,7 +45,10 @@ bool Recorder::start(RecordJob job) {
     job_ = std::move(job);
     stopAt_ = INT64_MAX;
     seconds_ = 0;
-    stopEvent_.ResetEvent();
+    {
+        std::scoped_lock lock(stopMutex_);
+        stopRequested_ = false;
+    }
     active_ = true;
     thread_ = std::thread([this] { run(); });
     return true;
@@ -56,14 +57,22 @@ bool Recorder::start(RecordJob job) {
 void Recorder::stop(int64_t at100ns) {
     int64_t expected = INT64_MAX;
     stopAt_.compare_exchange_strong(expected, at100ns);
-    stopEvent_.SetEvent();
+    {
+        std::scoped_lock lock(stopMutex_);
+        stopRequested_ = true;
+    }
+    stopCv_.notify_all();
+}
+
+bool Recorder::waitForStop(std::chrono::milliseconds timeout) {
+    std::unique_lock lock(stopMutex_);
+    return stopCv_.wait_for(lock, timeout, [&] { return stopRequested_; });
 }
 
 void Recorder::post(SaveResult result) {
     result.type = "Recording";
     result.game = job_.game;
-    auto* r = new SaveResult(std::move(result));
-    if (!PostMessageW(window_, message_, 0, reinterpret_cast<LPARAM>(r))) delete r;
+    onSaved_(std::make_unique<SaveResult>(std::move(result)));
 }
 
 void Recorder::run() {
@@ -76,7 +85,7 @@ void Recorder::run() {
     for (const int64_t deadline = clock::now100ns() + kOpenTimeout100ns; !reader;) {
         reader = buffer.openReader(job_.from100ns, kAudioPreroll100ns);
         if (reader || clock::now100ns() > deadline || stopAt_ != INT64_MAX) break;
-        Sleep(50);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     if (!reader) {
         post({.error = "Nothing has been captured yet"});
@@ -132,7 +141,7 @@ void Recorder::run() {
         if (closed && file->mp4.videoSamples() > 0 && file->mp4.finish(file->path)) {
             r.ok = true;              // a cut-short recording is still a recording...
             r.error = std::move(error); // ...and this says why it ended early
-            log::info("recording saved: {} ({:.1f} s, {:.1f} MB)", narrow(r.path.wstring()), r.seconds, r.bytes / 1048576.0);
+            log::info("recording saved: {} ({:.1f} s, {:.1f} MB)", pathToUtf8(r.path), r.seconds, r.bytes / 1048576.0);
         } else if (!closed) {
             r.error = "Writing the file failed (is the disk full?)";
         } else {
@@ -169,12 +178,12 @@ void Recorder::run() {
             file.reset();
             return Open::Failed;
         }
-        log::info("recording to {}", narrow(file->path.wstring()));
+        log::info("recording to {}", pathToUtf8(file->path));
         return Open::Ready;
     };
 
     for (bool failed = false; !failed;) {
-        const bool signalled = WaitForSingleObject(stopEvent_.get(), kPollMs) == WAIT_OBJECT_0;
+        const bool signalled = waitForStop(kPoll);
         const int64_t stopAt = stopAt_.load();
         if (signalled && !stopDeadline) stopDeadline = clock::now100ns() + kCatchUp100ns;
 

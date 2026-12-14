@@ -3,11 +3,20 @@
 #include "audio/AacEncoder.h"
 #include "audio/AudioRing.h"
 #include "audio/AudioTimeline.h"
-#include "audio/WasapiSource.h"
 #include "mux/Mp4Writer.h"
+
+#ifdef _WIN32
+#include "audio/WasapiSource.h"
 
 #include <windows.h>
 
+#include <wil/resource.h>
+#else
+#include "audio/PipeWireSource.h"
+#include "core/Event.h"
+#endif
+
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -15,16 +24,20 @@
 #include <thread>
 #include <vector>
 
-#include <wil/resource.h>
-
 namespace rec {
+
+#ifdef _WIN32
+using AudioDeviceSource = WasapiSource;
+#else
+using AudioDeviceSource = PipeWireSource;
+#endif
 
 struct AudioConfig {
     bool captureSystem = true;  // game (or desktop) audio
-    DWORD gamePid = 0;          // non-zero: capture only this process tree, if gameAudioOnly
+    uint32_t gamePid = 0;       // non-zero: capture only this process tree, if gameAudioOnly
     bool gameAudioOnly = true;
     bool captureMic = false;
-    std::wstring micDeviceId;   // empty = default input device
+    std::string micDeviceId;    // UTF-8; empty = default input device
     bool separateTracks = false; // also write "Game" and "Mic" as tracks 2 and 3
     uint32_t kbps = 192;
     std::string gameLabel = "Game"; // "Game" or "Desktop" in track names
@@ -48,8 +61,8 @@ public:
 
 private:
     struct Source {
-        WasapiSource::Kind kind;
-        WasapiSource wasapi;
+        AudioDeviceSource::Kind kind;
+        AudioDeviceSource device;
         AudioRing ring;
         bool game = false;     // game/system audio rather than the mic
         int64_t retryAt = 0;   // when to reopen after the device went away
@@ -76,8 +89,13 @@ private:
     int64_t nextFrame_ = 0; // next sample position to mix
     std::vector<float> mix_;
     std::vector<int16_t> pcm_;
+#ifdef _WIN32
     wil::unique_event_nothrow stopEvent_;
     wil::unique_event_nothrow startedEvent_;
+#else
+    Event stopEvent_;
+    Event startedEvent_;
+#endif
     bool startOk_ = false;
     std::thread thread_;
 };

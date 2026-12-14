@@ -1,5 +1,7 @@
 #pragma once
 
+#include "detect/Vdf.h"
+
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -9,10 +11,6 @@
 #include <vector>
 
 namespace rec {
-
-// Key/value pairs of a Valve KeyValues (.vdf/.acf) text file, flattened: nested keys are joined
-// with '/', e.g. "AppState/name", "libraryfolders/1/path". Keys are lower-cased.
-std::multimap<std::string, std::string> parseVdf(std::string_view text);
 
 // What the installed game launchers and Windows know about games on this PC. Built once on the
 // detector thread; reading it is cheap.

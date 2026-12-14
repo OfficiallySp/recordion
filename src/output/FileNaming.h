@@ -1,6 +1,6 @@
 #pragma once
 
-#include <windows.h>
+#include "output/WallClock.h"
 
 #include <filesystem>
 #include <string>
@@ -11,11 +11,11 @@ namespace rec {
 struct NamingContext {
     std::string game = "Desktop"; // folder and {game}
     std::string type = "Replay";  // "Replay" or "Recording"
-    SYSTEMTIME localTime{};       // clip start (replays) or recording start, local time
+    LocalTime localTime{};        // clip start (replays) or recording start, local time
     int64_t durationSeconds = 0;
 };
 
-// Makes a string safe as a single Windows path component: strips <>:"/\|?* and control
+// Makes a string safe as a single path component on Windows (and so everywhere else too): strips <>:"/\|?* and control
 // characters, trailing dots/spaces, reserved device names (CON, NUL, COM1...), and clamps length.
 // Never returns an empty string.
 std::string sanitizePathComponent(std::string_view name);
